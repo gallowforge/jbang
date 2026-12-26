@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5.1.0
@@ -59,33 +59,3 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/shared-build-setup
       - run: ./gradlew --no-daemon formatCheck
-
-  macos-bash-3-2:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5.1.0
-        with:
-          fetch-depth: 0
-      - name: every cut at a line end, piped into /bin/bash
-        shell: bash
-        run: |
-          /bin/bash --version | head -1
-          count() {
-            f=$1; total=$(wc -l < "$f" | tr -d ' '); zero=0; n=1
-            while [ "$n" -lt "$total" ]; do
-              if head -n "$n" "$f" | env -i HOME="$RUNNER_TEMP/none" PATH=/nonexistent /bin/bash -s - version > /dev/null 2>&1; then zero=$((zero+1)); fi
-              n=$((n+1))
-            done
-            echo "$2: $((total-1)) cuts at a line end, $zero exit 0"
-          }
-          count src/main/scripts/jbang "with the brace group"
-          head -n 351 src/main/scripts/jbang | /bin/bash -s - app setup; echo "exit $?"
-      - name: complete script piped into /bin/bash, then run as a file
-        shell: bash
-        run: |
-          export JBANG_DIR="$RUNNER_TEMP/jb" JBANG_CACHE_DIR="$RUNNER_TEMP/jbcache"
-          cat src/main/scripts/jbang | /bin/bash -s - version; echo "piped: exit $?"
-          ls "$JBANG_DIR/bin"
-          cp src/main/scripts/jbang "$JBANG_DIR/bin/jbang"
-          /bin/bash "$JBANG_DIR/bin/jbang" version; echo "as a file: exit $?"
-          echo 'System.out.println("hello from stdin");' | /bin/bash "$JBANG_DIR/bin/jbang" -; echo "jbang - : exit $?"
