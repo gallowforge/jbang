@@ -1,0 +1,91 @@
+# Proof runs for the brace group in src/main/scripts/jbang. Lives only on this branch of the fork.
+name: proof-incomplete-script
+on:
+  push:
+    branches: [proof-incomplete-script]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MAIN_SHA: a0fe20ee86a542770104f17a97d09d473ebe4d1c
+
+jobs:
+  script-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/shared-build-setup
+      - name: which bash
+        shell: bash
+        run: |
+          command -v bash
+          bash --version | head -1
+      - name: startup script tests, with the brace group
+        shell: bash
+        run: ./gradlew --no-daemon test --tests "dev.jbang.cli.TestScript*" -PtestJavaVersion=11
+      - name: test report, with the brace group
+        if: always()
+        shell: bash
+        run: |
+          for f in build/test-results/test/TEST-dev.jbang.cli.TestScript*.xml; do
+            grep -o '<testsuite [^>]*' "$f" | sed -E 's/hostname="[^"]*"//; s/timestamp="[^"]*"//'
+          done
+      - name: the new test against the script from main (has to fail)
+        shell: bash
+        run: |
+          git show "$MAIN_SHA:src/main/scripts/jbang" > src/main/scripts/jbang
+          if ./gradlew --no-daemon test --tests "dev.jbang.cli.TestScriptIncompleteDownload" -PtestJavaVersion=11 > old.log 2>&1; then
+            cat old.log
+            echo "::error::the new test passed against the script from main"
+            exit 1
+          fi
+          grep -B2 -A6 'TestScriptIncompleteDownload' old.log | head -40
+          echo "the new test fails against the script from main, as it should"
+          git checkout src/main/scripts/jbang
+
+  format-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/shared-build-setup
+      - run: ./gradlew --no-daemon formatCheck
+
+  macos-bash-3-2:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          fetch-depth: 0
+      - name: every cut at a line end, piped into /bin/bash
+        shell: bash
+        run: |
+          /bin/bash --version | head -1
+          count() {
+            f=$1; total=$(wc -l < "$f" | tr -d ' '); zero=0; n=1
+            while [ "$n" -lt "$total" ]; do
+              if head -n "$n" "$f" | env -i HOME="$RUNNER_TEMP/none" PATH=/nonexistent /bin/bash -s - version > /dev/null 2>&1; then zero=$((zero+1)); fi
+              n=$((n+1))
+            done
+            echo "$2: $((total-1)) cuts at a line end, $zero exit 0"
+          }
+          count src/main/scripts/jbang "with the brace group"
+          head -n 351 src/main/scripts/jbang | /bin/bash -s - app setup; echo "exit $?"
+      - name: complete script piped into /bin/bash, then run as a file
+        shell: bash
+        run: |
+          export JBANG_DIR="$RUNNER_TEMP/jb" JBANG_CACHE_DIR="$RUNNER_TEMP/jbcache"
+          cat src/main/scripts/jbang | /bin/bash -s - version; echo "piped: exit $?"
+          ls "$JBANG_DIR/bin"
+          cp src/main/scripts/jbang "$JBANG_DIR/bin/jbang"
+          /bin/bash "$JBANG_DIR/bin/jbang" version; echo "as a file: exit $?"
+          echo 'System.out.println("hello from stdin");' | /bin/bash "$JBANG_DIR/bin/jbang" -; echo "jbang - : exit $?"
